@@ -32,7 +32,8 @@ const allowedOrigins = [
 ];
 
 if (process.env.FRONTEND_URL) {
-  allowedOrigins.push(process.env.FRONTEND_URL);
+  // Remove trailing slash if present (e.g., https://site.com/ -> https://site.com)
+  allowedOrigins.push(process.env.FRONTEND_URL.replace(/\/$/, ''));
 }
 
 app.use(cors({
