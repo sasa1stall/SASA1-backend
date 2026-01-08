@@ -2,6 +2,8 @@ import { Request, Response } from 'express';
 import { validationResult } from 'express-validator';
 import User from '../models/User';
 import RefreshToken from '../models/RefreshToken';
+import Cart from '../models/Cart';
+import Order from '../models/Order';
 import { generateAccessToken, generateRefreshToken, setTokenCookie } from '../utils/tokenUtils';
 import { generateOtp, storeOtp, verifyOtp } from '../services/otpService';
 import { sendOtpEmail } from '../services/emailService';
@@ -220,4 +222,102 @@ export const resetPassword = async (req: Request, res: Response) => {
     await user.save();
 
     res.json({ message: 'Password reset successfully. Please login with new password.' });
+};
+
+// Get User Profile
+export const getProfile = async (req: Request | any, res: Response) => {
+    const user = await User.findById(req.user._id).select('-password');
+    if (user) {
+        res.json(user);
+    } else {
+        res.status(404).json({ message: 'User not found' });
+    }
+};
+
+// Update User Profile
+export const updateProfile = async (req: Request | any, res: Response) => {
+    const user = await User.findById(req.user._id);
+
+    if (user) {
+        user.name = req.body.name || user.name;
+        user.mobile = req.body.mobile || user.mobile;
+        
+        // If user wants to change password
+        if (req.body.currentPassword && req.body.newPassword) {
+            const isMatch = await user.matchPassword(req.body.currentPassword);
+            if (!isMatch) {
+                res.status(400).json({ message: 'Current password is incorrect' });
+                return;
+            }
+            user.password = req.body.newPassword;
+        }
+
+        const updatedUser = await user.save();
+        
+        res.json({
+            _id: updatedUser._id,
+            name: updatedUser.name,
+            email: updatedUser.email,
+            mobile: updatedUser.mobile,
+            role: updatedUser.role,
+        });
+    } else {
+        res.status(404).json({ message: 'User not found' });
+    }
+};
+
+// Delete User Account Permanently
+export const deleteAccount = async (req: Request | any, res: Response) => {
+    const { password } = req.body;
+    
+    if (!password) {
+        res.status(400).json({ message: 'Password is required to delete account' });
+        return;
+    }
+
+    const user = await User.findById(req.user._id);
+
+    if (!user) {
+        res.status(404).json({ message: 'User not found' });
+        return;
+    }
+
+    // Verify password before deletion
+    const isMatch = await user.matchPassword(password);
+    if (!isMatch) {
+        res.status(400).json({ message: 'Incorrect password' });
+        return;
+    }
+
+    try {
+        // Check for orders in progress (not delivered)
+        const pendingOrders = await Order.find({
+            user: user._id,
+            status: { $ne: 'Delivered' }
+        });
+
+        if (pendingOrders.length > 0) {
+            const statusList = pendingOrders.map(order => order.status).join(', ');
+            res.status(400).json({ 
+                message: `Cannot delete account. You have ${pendingOrders.length} order(s) in progress (${statusList}). Please wait until all orders are delivered.` 
+            });
+            return;
+        }
+
+        // Delete all associated data
+        await Cart.deleteMany({ user: user._id });
+        await Order.deleteMany({ user: user._id });
+        await RefreshToken.deleteMany({ user: user._id });
+        
+        // Delete the user
+        await User.findByIdAndDelete(user._id);
+
+        // Clear the refresh token cookie
+        res.clearCookie('refreshToken');
+
+        res.json({ message: 'Account deleted successfully' });
+    } catch (error) {
+        console.error('Error deleting account:', error);
+        res.status(500).json({ message: 'Failed to delete account' });
+    }
 };

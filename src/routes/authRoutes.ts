@@ -7,8 +7,12 @@ import {
   refreshToken, 
   logoutUser,
   requestPasswordReset,
-  resetPassword 
+  resetPassword,
+  getProfile,
+  updateProfile,
+  deleteAccount
 } from '../controllers/authController';
+import { protect } from '../middleware/authMiddleware';
 
 const router = express.Router();
 
@@ -55,4 +59,11 @@ router.post(
   resetPassword
 );
 
+// Profile Routes
+router.get('/profile', protect, getProfile);
+router.put('/profile', protect, updateProfile);
+router.delete('/account', protect, deleteAccount);
+
 export default router;
+
+

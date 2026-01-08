@@ -12,7 +12,7 @@ const productSchema = new mongoose.Schema({
   category: { 
     type: String, 
     required: true, 
-    enum: ['Chicken', 'Mutton', 'Seafood', 'Eggs'] 
+    enum: ['Chicken', 'Mutton', 'Seafood', 'Beef'] 
   },
   image: { type: String, required: true },
   variants: [variantSchema],

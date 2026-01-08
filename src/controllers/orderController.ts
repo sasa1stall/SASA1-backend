@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import Order from '../models/Order';
+import Product from '../models/Product';
 
 import { sendNotificationToAdmins } from './notificationController';
 
@@ -9,7 +10,47 @@ export const addOrderItems = async (req: Request | any, res: Response) => {
   if (orderItems && orderItems.length === 0) {
     res.status(400).json({ message: 'No order items' });
     return;
-  } else {
+  }
+
+  try {
+    // Check stock availability for all items before creating order
+    for (const item of orderItems) {
+      const product = await Product.findById(item.product);
+      if (!product) {
+        res.status(404).json({ message: `Product ${item.name} not found` });
+        return;
+      }
+
+      // Find the matching variant
+      const variant = product.variants.find((v: any) => v.weight === item.selectedVariant?.weight);
+      if (!variant) {
+        res.status(400).json({ message: `Variant ${item.selectedVariant?.weight} for ${item.name} not found` });
+        return;
+      }
+
+      // Check if sufficient stock is available
+      if (variant.stock < item.qty) {
+        res.status(400).json({ 
+          message: `Insufficient stock for ${item.name} (${item.selectedVariant?.weight}). Available: ${variant.stock}, Requested: ${item.qty}` 
+        });
+        return;
+      }
+    }
+
+    // All stock checks passed, now decrease stock for each item
+    for (const item of orderItems) {
+      await Product.findOneAndUpdate(
+        { 
+          _id: item.product,
+          'variants.weight': item.selectedVariant?.weight
+        },
+        { 
+          $inc: { 'variants.$.stock': -item.qty }
+        }
+      );
+    }
+
+    // Create the order
     const order = new Order({
       orderItems,
       user: req.user._id,
@@ -29,6 +70,9 @@ export const addOrderItems = async (req: Request | any, res: Response) => {
     });
 
     res.status(201).json(createdOrder);
+  } catch (error) {
+    console.error('Error creating order:', error);
+    res.status(500).json({ message: 'Failed to create order' });
   }
 };
 
